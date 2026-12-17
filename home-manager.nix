@@ -10,6 +10,7 @@ in
 {
   options.programs.yeet = {
     enable = lib.mkEnableOption "yeet file and static site sharing";
+    skill.enable = lib.mkEnableOption "the `yeet` agent skill in `~/.agents/skills/yeet`";
     package = lib.mkOption {
       type = lib.types.package;
       default = pkgs.callPackage ./package.nix { };
@@ -30,6 +31,9 @@ in
 
   config = lib.mkIf cfg.enable {
     home.packages = [ cfg.package ];
+    home.file.".agents/skills/yeet/SKILL.md" = lib.mkIf cfg.skill.enable {
+      source = ./skills/yeet/SKILL.md;
+    };
     xdg.configFile."yeet/token" = lib.mkIf (cfg.tokenFile != null) {
       source = config.lib.file.mkOutOfStoreSymlink cfg.tokenFile;
     };
