@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Upload or delete files and static websites on paste.example.org."""
+"""An alternative command-line client for Rustypaste."""
 
 import argparse
 import base64
@@ -9,20 +9,53 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tomllib
 import urllib.parse
 import zipfile
 from pathlib import Path
 
-ENDPOINT = "https://paste.example.org/"
 MAX_SIZE = 64 * 1024 * 1024
 MAX_MEMBER = 16 * 1024 * 1024
 MAX_ENTRIES = 4096
 
 
+def config_dir():
+    """Locate the user's configuration and credential files."""
+    root = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(root) / "yeet"
+
+
+def settings():
+    """Load the trusted Rustypaste base URL and optional proxy features."""
+    path = config_dir() / "config.toml"
+    try:
+        with path.open("rb") as f:
+            config = tomllib.load(f)
+    except FileNotFoundError:
+        raise ValueError(f"set `server` to your Rustypaste URL in {path}") from None
+    server = config.get("server")
+    if not isinstance(server, str) or not server or any(c.isspace() for c in server):
+        raise ValueError(f"expected a Rustypaste server URL in {path}")
+    parsed = urllib.parse.urlsplit(server)
+    local = parsed.hostname in ("localhost", "127.0.0.1", "::1")
+    if (
+        not parsed.hostname
+        or parsed.username is not None
+        or any(c in server for c in "?#\\")
+        or not (parsed.scheme == "https" or (local and parsed.scheme == "http"))
+    ):
+        raise ValueError(
+            f"use an HTTPS server URL without credentials, query or fragment in {path} (HTTP allowed on loopback)"
+        )
+    pretty = config.get("pretty_urls", False)
+    if pretty is not True and pretty is not False:
+        raise ValueError(f"expected a boolean for pretty_urls in {path}")
+    return server.rstrip("/") + "/", pretty
+
+
 def token_header():
     """Read a single bearer token from the user's XDG configuration."""
-    config = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
-    path = Path(config) / "yeet/token"
+    path = config_dir() / "token"
     try:
         token = path.read_text(encoding="utf-8").strip()
     except FileNotFoundError:
@@ -53,27 +86,32 @@ def request(*args):
     ).stdout.strip()
 
 
-def file_path(url):
-    """Accept only file URLs on the configured service, never arbitrary curl targets."""
-    if not url.startswith(ENDPOINT) or any(c.isspace() for c in url):
-        raise ValueError(f"expected a URL under {ENDPOINT}")
-    parsed = urllib.parse.urlsplit(url)
-    if parsed.query or parsed.fragment or parsed.path in ("", "/"):
+def file_path(server, url):
+    """Return the path relative to the configured server, rejecting other targets."""
+    if not url.startswith(server) or any(c.isspace() for c in url):
+        raise ValueError(f"expected a URL under {server}")
+    path = url[len(server) :]
+    if (
+        not path
+        or any(c in path for c in "?#\\")
+        or any(part in (".", "..") for part in urllib.parse.unquote(path).split("/"))
+    ):
         raise ValueError("expected a file or site URL without a query or fragment")
-    return parsed.path
+    return path
 
 
 def delete(url):
     """Delete an upload via its original URL, pretty URL, or site root."""
-    path = file_path(url)
-    if path.startswith("/sites/"):
-        match = re.fullmatch(r"/sites/([A-Za-z0-9][A-Za-z0-9._-]*\.zip)/?", path)
+    server, _ = settings()
+    path = file_path(server, url)
+    if path.startswith("sites/"):
+        match = re.fullmatch(r"sites/([A-Za-z0-9][A-Za-z0-9._-]*\.zip)/?", path)
         if not match:
             raise ValueError("expected the site root URL")
-        path = "/" + match[1]
-    elif not re.fullmatch(r"/(?:[A-Za-z0-9]{8}(?:[A-Za-z0-9]{12})?/)?[^/]+", path):
+        path = match[1]
+    elif not re.fullmatch(r"(?:[A-Za-z0-9]{8}(?:[A-Za-z0-9]{12})?/)?[^/]+", path):
         raise ValueError("expected a file URL")
-    request("--request", "DELETE", ENDPOINT + path[1:])
+    request("--request", "DELETE", server + path)
 
 
 def pack(source, destination):
@@ -130,10 +168,11 @@ def upload(source, site, expire=None):
     if expire is not None and not expire.isprintable():
         raise ValueError("invalid expiry duration")
     headers = ["--header", f"expire: {expire}"] if expire is not None else []
-    url = request("--form", field, *headers, ENDPOINT)
-    path = file_path(url)
+    server, pretty = settings()
+    url = request("--form", field, *headers, server)
+    path = file_path(server, url)
     if site:
-        url = ENDPOINT + "sites" + path + "/"
+        url = server + "sites/" + path + "/"
         subprocess.run(
             [
                 "curl",
@@ -151,7 +190,7 @@ def upload(source, site, expire=None):
             ],
             check=True,
         )
-    else:
+    elif pretty:
         url = re.sub(
             r"/([^/]+)\.([a-zA-Z0-9]{8}|[a-zA-Z0-9]{20})\.([^.]+)$", r"/\2/\1.\3", url
         )
@@ -176,12 +215,16 @@ def display_qr(url):
 
 def main():
     """Parse the publication mode and clean up temporary archives on all exits."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="yeet",
+        description=__doc__,
+        epilog=f"Set server in {config_dir() / 'config.toml'} and save the bearer token in {config_dir() / 'token'}. Default expiry is set by the server.",
+    )
     parser.add_argument(
         "--site",
         "-s",
         action="store_true",
-        help="publish a directory or ZIP as a website (root index.html required)",
+        help="publish a directory or ZIP with index.html (requires a server with /sites/ support)",
     )
     parser.add_argument(
         "--qr",

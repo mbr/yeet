@@ -1,5 +1,5 @@
 {
-  description = "Share files and static sites with yeet";
+  description = "An alternative command-line client for Rustypaste";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
 

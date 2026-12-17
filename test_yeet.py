@@ -27,13 +27,17 @@ class ClientTests(unittest.TestCase):
         self.token = secrets.token_hex(16)
         self.path.write_text(self.token + "\n")
         self.run = self.enterContext(patch.object(yeet.subprocess, "run"))
-        self.run.return_value.stdout = yeet.ENDPOINT + "test.0123456789abcdefghij.txt\n"
+        self.server = "https://paste.example.org/uploads/"
+        self.config = self.path.with_name("config.toml")
+        self.config.write_text('server = "https://paste.example.org/uploads"\n')
+        self.run.return_value.stdout = self.server + "test.0123456789abcdefghij.txt\n"
 
     def test_upload(self):
-        """Use stdin for authentication, server expiry by default and a pretty URL."""
+        """Use stdin for authentication and preserve the server's link and expiry."""
         url = yeet.upload(Path("test.txt"), False)
-        self.assertEqual(url, yeet.ENDPOINT + "0123456789abcdefghij/test.txt")
+        self.assertEqual(url, self.server + "test.0123456789abcdefghij.txt")
         args = self.run.call_args.args[0]
+        self.assertEqual(args[-1], self.server)
         self.assertEqual(args[1], "--disable")
         self.assertIn("@-", args)
         self.assertNotIn(self.token, " ".join(args))
@@ -41,6 +45,32 @@ class ClientTests(unittest.TestCase):
             self.run.call_args.kwargs["input"], f"Authorization: Bearer {self.token}\n"
         )
         self.assertNotIn("expire:", " ".join(args))
+
+    def test_pretty_urls(self):
+        """Only rewrite suffix URLs when the proxy supports them."""
+        self.config.write_text(f'server = "{self.server}"\npretty_urls = true\n')
+        self.assertEqual(
+            yeet.upload(Path("test.txt"), False),
+            self.server + "0123456789abcdefghij/test.txt",
+        )
+
+    def test_invalid_config(self):
+        """Never send credentials to a fallback or insecure server."""
+        self.config.unlink()
+        for config in (
+            None,
+            "",
+            'server = "http://paste.example.org"',
+            'server = "https://user@paste.example.org"',
+            'server = "https://paste.example.org?query"',
+            'server = "https://paste.example.org"\npretty_urls = "no"',
+        ):
+            with self.subTest(config=config):
+                if config is not None:
+                    self.config.write_text(config)
+                with self.assertRaises(ValueError):
+                    yeet.upload(Path("test.txt"), False)
+        self.run.assert_not_called()
 
     def test_expiry(self):
         """Pass an explicit expiry through the CLI."""
@@ -58,6 +88,7 @@ class ClientTests(unittest.TestCase):
         del os.environ["XDG_CONFIG_HOME"]
         self.path.parent.parent.rename(self.home / ".config")
         self.assertIn(self.token, yeet.token_header())
+        self.assertEqual(yeet.settings(), (self.server, False))
 
     def test_bad_credentials(self):
         """Never send a request with missing, blank or multiline credentials."""
@@ -73,7 +104,7 @@ class ClientTests(unittest.TestCase):
     def test_delete_file(self):
         """Forward pretty and native file URLs to the service."""
         for path in ("01234567/test.txt", "test.01234567.txt"):
-            url = yeet.ENDPOINT + path
+            url = self.server + path
             with patch("sys.argv", ["yeet", "--delete", url]):
                 self.assertEqual(yeet.main(), 0)
             self.assertEqual(
@@ -83,10 +114,10 @@ class ClientTests(unittest.TestCase):
 
     def test_site(self):
         """Check availability without authentication and delete the backing archive."""
-        archive = yeet.ENDPOINT + "site.01234567.zip"
+        archive = self.server + "site.01234567.zip"
         self.run.return_value.stdout = archive
         site = yeet.upload(Path("test.zip"), True)
-        self.assertEqual(site, yeet.ENDPOINT + "sites/site.01234567.zip/")
+        self.assertEqual(site, self.server + "sites/site.01234567.zip/")
         self.assertIn("--head", self.run.call_args.args[0])
         self.assertNotIn("input", self.run.call_args.kwargs)
         yeet.delete(site)
@@ -100,8 +131,11 @@ class ClientTests(unittest.TestCase):
             "https://paste.example.org@example.org/test",
             "https://example.org/test",
             "http://paste.example.org/test",
-            yeet.ENDPOINT,
-            yeet.ENDPOINT + "sites/site.01234567.zip/page",
+            "https://paste.example.org/other/test",
+            self.server,
+            self.server + "..",
+            self.server + "%2e%2e",
+            self.server + "sites/site.01234567.zip/page",
         ):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 yeet.delete(url)

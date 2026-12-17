@@ -1,6 +1,6 @@
 # `yeet`
 
-Share files and static websites at `https://paste.example.org/`. Anyone with the link can read an upload. Links expire after 30 days by default.
+An alternative command-line client for [Rustypaste](https://github.com/orhun/rustypaste). Upload files, show links as QR codes, and delete uploads by URL. The server determines the default expiry and who can access a link.
 
 ## Install
 
@@ -10,7 +10,13 @@ You need GitHub read access to this private repository and a separate service to
 nix profile add 'git+ssh://git@github.com/mbr/yeet.git'
 ```
 
-Save the token as a single line in `~/.config/yeet/token` (or `$XDG_CONFIG_HOME/yeet/token`), readable only by you. For example, if you received a token file:
+Set your Rustypaste base URL in `~/.config/yeet/config.toml` (or `$XDG_CONFIG_HOME/yeet/config.toml`). There is no default server. Use HTTPS, except for local testing on loopback.
+
+```toml
+server = "https://paste.example.org"
+```
+
+Save the matching bearer token in `yeet/token` beside the config file, readable only by you. For example, if you received a token file:
 
 ```sh
 mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/yeet"
@@ -22,14 +28,19 @@ install -m 600 /path/to/received-token "${XDG_CONFIG_HOME:-$HOME/.config}/yeet/t
 ```sh
 yeet report.pdf
 yeet --expire 2h --qr photo.jpg
-yeet --site ./dist
-yeet --site website.zip
-yeet --delete 'https://paste.example.org/0123456789abcdefghij/report.pdf'
+yeet --delete 'https://paste.example.org/report.0123456789abcdefghij.pdf'
 ```
 
-Uploads print a URL. `--qr` also displays a QR code in terminals supporting the Kitty graphics protocol. For a website, put `index.html` at the root of the directory or ZIP. Directory uploads skip dotfiles and reject symlinks. Treat everything in a supplied ZIP as public.
+Uploads print the URL returned by Rustypaste. `--qr` also displays a QR code in terminals supporting the Kitty graphics protocol.
 
 To delete an upload, pass the URL printed by `yeet`. For a site, use the site root URL to delete the entire archive. Deletion requires a token with delete access and is **not restricted to your own uploads**.
+
+## Optional server features
+
+Stock Rustypaste does not serve ZIPs as websites or rewrite file links. Only use these features if your reverse proxy supports them:
+
+- `yeet --site ./dist` or `yeet --site website.zip` uploads a ZIP and checks that `/sites/<archive>.zip/` serves it as a website. Put `index.html` at the root. Directory uploads skip dotfiles and reject symlinks. Treat everything in a supplied ZIP as public.
+- `pretty_urls = true` in `config.toml` rewrites `report.<id>.pdf` to `<id>/report.pdf` for 8- or 20-character alphanumeric IDs. The proxy must map these paths back to the original files.
 
 ## Home Manager
 
@@ -47,13 +58,15 @@ Include `inputs.yeet.homeManagerModules.default` in your Home Manager `modules` 
 ```nix
 programs.yeet = {
   enable = true;
+  server = "https://paste.example.org";
+  # prettyUrls = true; # Only with a compatible reverse proxy
   skill.enable = true; # Optional agent skill
   # Optional: link an existing secret instead of managing the token file yourself.
   # tokenFile = "/run/secrets/yeet";
 };
 ```
 
-By default, the module installs the program and leaves the token file alone. If `tokenFile` is set, Home Manager creates an out-of-store symlink at the usual config location. Use an absolute string path to a separate file, never a Nix path literal or the token itself.
+Setting `server` makes Home Manager write `yeet/config.toml`. Otherwise, manage that file yourself. By default, the module leaves the token file alone. If `tokenFile` is set, Home Manager creates an out-of-store symlink at the usual config location. Use an absolute string path to a separate file, never a Nix path literal or the token itself.
 
 ## Agent skill
 
