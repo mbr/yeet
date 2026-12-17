@@ -1,0 +1,37 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.programs.yeet;
+in
+{
+  options.programs.yeet = {
+    enable = lib.mkEnableOption "yeet file and static site sharing";
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = pkgs.callPackage ./package.nix { };
+      description = "The `yeet` package to install.";
+    };
+    tokenFile = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "/.+");
+      default = null;
+      example = "/run/secrets/yeet";
+      description = ''
+        Absolute path to an existing token file, as a string. Home Manager
+        links it to `yeet/token` under the XDG config directory without
+        copying its contents into the Nix store. Leave unset to manage
+        `yeet/token` yourself.
+      '';
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    home.packages = [ cfg.package ];
+    xdg.configFile."yeet/token" = lib.mkIf (cfg.tokenFile != null) {
+      source = config.lib.file.mkOutOfStoreSymlink cfg.tokenFile;
+    };
+  };
+}
