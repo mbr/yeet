@@ -1,7 +1,9 @@
 { pkgs }:
 pkgs.testers.runNixOSTest {
   name = "rustypaste-caddy";
-  nodes.basic = {
+  nodes.basic = { };
+  nodes.extended.services.rustypaste.caddy.prettyUrls.enable = true;
+  defaults = {
     imports = [ ../rustypaste.nix ];
     services.rustypaste = {
       enable = true;
@@ -22,6 +24,7 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
+    import re
     import shlex
 
     base = "http://127.0.0.1:8080/"
@@ -41,8 +44,9 @@ pkgs.testers.runNixOSTest {
         return node.succeed(f"{curl} -o /dev/null -w '%{{http_code}}' {options} {shlex.quote(url)}")
 
     start_all()
-    basic.wait_for_open_port(9000)
-    basic.wait_for_open_port(8080)
+    for node in [basic, extended]:
+        node.wait_for_open_port(9000)
+        node.wait_for_open_port(8080)
 
     with subtest("Proxy honors authentication and preserves the public host"):
         assert status(basic, base, "-F file=@/etc/hostname") == "401"
@@ -56,5 +60,22 @@ pkgs.testers.runNixOSTest {
         basic.succeed("truncate -s 2M /tmp/large.bin")
         code = status(basic, base, "-H 'Authorization: Bearer upload' -F file=@/tmp/large.bin")
         assert code == "413", code
+
+    with subtest("Pretty links preserve filenames and support deletion"):
+        extended.succeed("echo report > /tmp/report.txt")
+        raw = upload(extended, "/tmp/report.txt")
+        match = re.fullmatch(r"report\.([a-zA-Z0-9]{20})\.txt", raw.removeprefix(base))
+        assert match, raw
+        pretty = base + match[1] + "/report.txt"
+        assert extended.succeed(f"{curl} -f {pretty}") == "report\n"
+        assert status(extended, pretty, "-X DELETE -H 'Authorization: Bearer delete'") == "200"
+        assert status(extended, raw) == "404"
+
+    with subtest("Only the opted-in proxy rewrites legacy links"):
+        for node in [basic, extended]:
+            node.succeed("echo legacy > /var/lib/rustypaste/upload/file.12345678.txt")
+            assert status(node, base + "file.12345678.txt") == "200"
+        assert status(basic, base + "12345678/file.txt") == "404"
+        assert status(extended, base + "12345678/file.txt") == "200"
   '';
 }

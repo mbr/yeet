@@ -98,6 +98,8 @@ services.rustypaste = {
 
 Set `services.rustypaste.caddy.virtualHost = "paste.example.org";` to enable Caddy and proxy requests to the configured Rustypaste listener. Caddy uses the same upload limit as Rustypaste. Enable `services.caddy.openFirewall` separately if needed. Leave `virtualHost` unset to run without Caddy.
 
+Caddy extensions are opt-in. Set `services.rustypaste.caddy.prettyUrls.enable = true;` to accept `/<id>/report.pdf` in addition to the native URL. This defaults Rustypaste to 20-character alphanumeric suffixes and also accepts legacy 8-character IDs. Enable `pretty_urls` on the client to print these links.
+
 ## Standalone ZIP server
 
 `nix run .#zipserve -- --help` runs the [ZIP server](zipserve/README.md). To use it independently on NixOS, import `inputs.yeet.nixosModules.zipserve` and set `services.zipserve.enable = true`. Only trusted callers should reach its listener: the `X-Zip-File` header selects any archive the service can read.
