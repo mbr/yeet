@@ -4,10 +4,10 @@ An alternative command-line client for [Rustypaste](https://github.com/orhun/rus
 
 ## Install
 
-You need GitHub read access to this private repository and a separate service token. With GitHub SSH access, install the CLI on Linux or macOS:
+Install with Nix on Linux or macOS:
 
 ```sh
-nix profile add 'git+ssh://git@github.com/mbr/yeet.git'
+nix profile add github:mbr/yeet
 ```
 
 Set your Rustypaste base URL in `~/.config/yeet/config.toml` (or `$XDG_CONFIG_HOME/yeet/config.toml`). There is no default server. Use HTTPS, except for local testing on loopback.
@@ -47,10 +47,7 @@ Stock Rustypaste does not serve ZIPs as websites or rewrite file links. Only use
 As an alternative to `nix profile add`, add this input to your flake:
 
 ```nix
-inputs.yeet = {
-  url = "git+ssh://git@github.com/mbr/yeet.git";
-  inputs.nixpkgs.follows = "nixpkgs";
-};
+inputs.yeet.url = "github:mbr/yeet";
 ```
 
 Include `inputs.yeet.homeManagerModules.default` in your Home Manager `modules` list, then enable the client:
