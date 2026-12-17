@@ -1,0 +1,60 @@
+{ pkgs }:
+pkgs.testers.runNixOSTest {
+  name = "rustypaste-caddy";
+  nodes.basic = {
+    imports = [ ../rustypaste.nix ];
+    services.rustypaste = {
+      enable = true;
+      authTokensFile = "/run/upload-token";
+      deleteTokensFile = "/run/delete-token";
+      settings.server = {
+        address = "127.0.0.1:9000";
+        max_content_length = "1MiB";
+      };
+      caddy.virtualHost = "http://127.0.0.1:8080";
+    };
+    system.activationScripts.test-tokens.text = ''
+      umask 077
+      echo upload > /run/upload-token
+      echo delete > /run/delete-token
+    '';
+    environment.systemPackages = [ pkgs.curl ];
+  };
+
+  testScript = ''
+    import shlex
+
+    base = "http://127.0.0.1:8080/"
+    curl = "curl -sS --max-time 10"
+
+    def upload(node, file, options=""):
+        """Return the public URL of a new upload via Caddy."""
+        url = node.succeed(
+            f"{curl} -f -H 'Authorization: Bearer upload' "
+            f"-F file=@{shlex.quote(file)} {options} {base}"
+        ).strip()
+        assert url.startswith(base), url
+        return url
+
+    def status(node, url, options=""):
+        """Return the HTTP status without the response body."""
+        return node.succeed(f"{curl} -o /dev/null -w '%{{http_code}}' {options} {shlex.quote(url)}")
+
+    start_all()
+    basic.wait_for_open_port(9000)
+    basic.wait_for_open_port(8080)
+
+    with subtest("Proxy honors authentication and preserves the public host"):
+        assert status(basic, base, "-F file=@/etc/hostname") == "401"
+        url = upload(basic, "/etc/hostname")
+        basic.succeed(f"{curl} -f {url} | cmp - /etc/hostname")
+        assert status(basic, url, "-X DELETE") == "401"
+        assert status(basic, url, "-X DELETE -H 'Authorization: Bearer delete'") == "200"
+        assert status(basic, url) == "404"
+
+    with subtest("Proxy enforces the configured upload limit"):
+        basic.succeed("truncate -s 2M /tmp/large.bin")
+        code = status(basic, base, "-H 'Authorization: Bearer upload' -F file=@/tmp/large.bin")
+        assert code == "413", code
+  '';
+}

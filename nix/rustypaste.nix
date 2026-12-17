@@ -21,6 +21,8 @@ let
   '';
 in
 {
+  imports = [ ./caddy.nix ];
+
   options.services.rustypaste = {
     enable = lib.mkEnableOption "Rustypaste file uploads";
     package = lib.mkPackageOption pkgs "rustypaste" { };

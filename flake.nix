@@ -85,6 +85,7 @@
         }
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
           rustypaste = import ./nix/tests/rustypaste.nix { inherit pkgs; };
+          caddy = import ./nix/tests/caddy.nix { inherit pkgs; };
           zipserve = import ./zipserve/test.nix { inherit pkgs; };
         }
       );

@@ -94,6 +94,10 @@ services.rustypaste = {
 
 `settings` becomes Rustypaste TOML in the Nix store. Keep secrets out of it. Use absolute string paths to files containing one token per line. Systemd loads them at startup; restart `rustypaste.service` after rotation. Missing or blank configured credentials prevent startup. Omitting `authTokensFile` allows public uploads and omitting `deleteTokensFile` disables deletion unless configured separately.
 
+### Caddy
+
+Set `services.rustypaste.caddy.virtualHost = "paste.example.org";` to enable Caddy and proxy requests to the configured Rustypaste listener. Caddy uses the same upload limit as Rustypaste. Enable `services.caddy.openFirewall` separately if needed. Leave `virtualHost` unset to run without Caddy.
+
 ## Standalone ZIP server
 
 `nix run .#zipserve -- --help` runs the [ZIP server](zipserve/README.md). To use it independently on NixOS, import `inputs.yeet.nixosModules.zipserve` and set `services.zipserve.enable = true`. Only trusted callers should reach its listener: the `X-Zip-File` header selects any archive the service can read.
