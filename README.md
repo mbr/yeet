@@ -76,6 +76,24 @@ ln -s ~/.nix-profile/share/skills/yeet ~/.agents/skills/yeet
 
 In Pi, run `/reload` to discover the skill. Ask to share a file or publish a site, or invoke it directly with `/skill:yeet share report.pdf`.
 
+## NixOS server
+
+Import `inputs.yeet.nixosModules.rustypaste` in your NixOS configuration. The module runs the stock `pkgs.rustypaste` on `127.0.0.1:8000` and stores uploads under `/var/lib/rustypaste/upload` by default.
+
+```nix
+services.rustypaste = {
+  enable = true;
+  authTokensFile = "/run/secrets/uploads";
+  deleteTokensFile = "/run/secrets/deletions";
+  settings = {
+    server.max_content_length = "4GB";
+    paste.default_expiry = "30d";
+  };
+};
+```
+
+`settings` becomes Rustypaste TOML in the Nix store. Keep secrets out of it. Use absolute string paths to files containing one token per line. Systemd loads them at startup; restart `rustypaste.service` after rotation. Missing or blank configured credentials prevent startup. Omitting `authTokensFile` allows public uploads and omitting `deleteTokensFile` disables deletion unless configured separately.
+
 ## Development
 
 Run `nix fmt` to format Nix, Python, and Markdown with `treefmt`. Run `nix flake check` to check formatting, build the client, and run the offline tests. `nix run . -- --help` needs no token.

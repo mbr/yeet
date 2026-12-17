@@ -46,6 +46,8 @@
         }
       );
 
+      nixosModules.rustypaste = ./nix/rustypaste.nix;
+
       homeManagerModules = {
         yeet = import ./home-manager.nix;
         default = self.homeManagerModules.yeet;
@@ -72,6 +74,9 @@
                 python3 -m unittest
                 yeet --help > "$out"
               '';
+        }
+        // nixpkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          rustypaste = import ./nix/tests/rustypaste.nix { inherit pkgs; };
         }
       );
 
