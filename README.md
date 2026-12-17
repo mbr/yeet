@@ -78,4 +78,4 @@ In Pi, run `/reload` to discover the skill. Ask to share a file or publish a sit
 
 ## Development
 
-Run `nix flake check` to build the client and run the offline tests. `nix run . -- --help` needs no token.
+Run `nix fmt` to format Nix, Python, and Markdown with `treefmt`. Run `nix flake check` to check formatting, build the client, and run the offline tests. `nix run . -- --help` needs no token.

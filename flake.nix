@@ -1,10 +1,20 @@
 {
   description = "An alternative command-line client for Rustypaste";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    treefmt-nix = {
+      url = "github:numtide/treefmt-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
 
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+      treefmt-nix,
+    }:
     let
       forEachSystem = nixpkgs.lib.genAttrs [
         "aarch64-darwin"
@@ -12,6 +22,17 @@
         "x86_64-darwin"
         "x86_64-linux"
       ];
+      treefmt = forEachSystem (
+        system:
+        (treefmt-nix.lib.evalModule nixpkgs.legacyPackages.${system} {
+          projectRootFile = "flake.nix";
+          programs = {
+            nixfmt.enable = true;
+            ruff-format.enable = true;
+            prettier.enable = true;
+          };
+        }).config.build
+      );
     in
     {
       packages = forEachSystem (
@@ -36,6 +57,7 @@
           pkgs = nixpkgs.legacyPackages.${system};
         in
         {
+          formatting = treefmt.${system}.check self;
           client =
             pkgs.runCommand "yeet-tests"
               {
@@ -53,6 +75,6 @@
         }
       );
 
-      formatter = forEachSystem (system: nixpkgs.legacyPackages.${system}.nixfmt);
+      formatter = forEachSystem (system: treefmt.${system}.wrapper);
     };
 }
