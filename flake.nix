@@ -29,6 +29,10 @@
           programs = {
             nixfmt.enable = true;
             ruff-format.enable = true;
+            rustfmt = {
+              enable = true;
+              edition = "2024";
+            };
             prettier.enable = true;
           };
         }).config.build
@@ -42,11 +46,15 @@
         in
         rec {
           yeet = pkgs.callPackage ./package.nix { };
+          zipserve = pkgs.callPackage ./zipserve/package.nix { };
           default = yeet;
         }
       );
 
-      nixosModules.rustypaste = ./nix/rustypaste.nix;
+      nixosModules = {
+        rustypaste = ./nix/rustypaste.nix;
+        zipserve = ./zipserve/module.nix;
+      };
 
       homeManagerModules = {
         yeet = import ./home-manager.nix;
@@ -77,6 +85,7 @@
         }
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
           rustypaste = import ./nix/tests/rustypaste.nix { inherit pkgs; };
+          zipserve = import ./zipserve/test.nix { inherit pkgs; };
         }
       );
 
