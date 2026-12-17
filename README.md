@@ -96,11 +96,26 @@ services.rustypaste = {
 
 ### Caddy
 
-Set `services.rustypaste.caddy.virtualHost = "paste.example.org";` to enable Caddy and proxy requests to the configured Rustypaste listener. Caddy uses the same upload limit as Rustypaste. Enable `services.caddy.openFirewall` separately if needed. Leave `virtualHost` unset to run without Caddy.
+Set `virtualHost` to enable Caddy and proxy requests to the configured Rustypaste listener. Caddy uses the same upload limit as Rustypaste. Enable `services.caddy.openFirewall` separately if needed. Leave `virtualHost` unset to run without Caddy.
 
-Caddy extensions are opt-in. Set `services.rustypaste.caddy.prettyUrls.enable = true;` to accept `/<id>/report.pdf` in addition to the native URL. This defaults Rustypaste to 20-character alphanumeric suffixes and also accepts legacy 8-character IDs. Enable `pretty_urls` on the client to print these links.
+```nix
+services.rustypaste.caddy = {
+  virtualHost = "paste.example.org";
+  prettyUrls.enable = true;
+  inlineSvg.enable = true;
+  staticSites.enable = true;
+};
+```
 
-`services.rustypaste.caddy.inlineSvg.enable = true;` restores `image/svg+xml` for successful SVG responses with a sandboxed content security policy. Explicit downloads (`?download=true`) and error responses are left alone.
+The three extensions are independent and off by default:
+
+- `prettyUrls` accepts `/<id>/report.pdf` in addition to the native URL, including legacy 8-character IDs. Enable `pretty_urls` on the client to print these links.
+- `inlineSvg` restores `image/svg+xml` for successful SVG responses with a sandboxed content security policy. Explicit downloads (`?download=true`) and error responses are left alone.
+- `staticSites` serves ZIP entries at `/sites/<archive>.zip/` without extracting them. Caddy checks each request with Rustypaste, so expiration and deletion take effect before disk cleanup. It selects the ZIP from the upload directory and passes its path to `zipserve` over a private Unix socket. The module configures the service, groups, a 16 MiB per-entry limit and a 512 MiB memory limit automatically.
+
+Both `prettyUrls` and `staticSites` default `settings.paste.random_url` to 20-character alphanumeric filename suffixes. This gives each `site.zip` upload a distinct URL.
+
+**Enable static sites only for trusted uploaders on a dedicated origin.** All sites share the same origin and can run JavaScript. Keep unrelated applications and sensitive cookies off this host. Caddy and `zipserve` need read access to the upload directory. If you use custom storage, keep it under `workingDirectory` and allow the `rustypaste` group to traverse its parent directories.
 
 ## Standalone ZIP server
 

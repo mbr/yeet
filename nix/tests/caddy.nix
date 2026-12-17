@@ -2,9 +2,13 @@
 pkgs.testers.runNixOSTest {
   name = "rustypaste-caddy";
   nodes.basic = { };
-  nodes.extended.services.rustypaste.caddy = {
-    prettyUrls.enable = true;
-    inlineSvg.enable = true;
+  nodes.extended.services.rustypaste = {
+    settings.server.upload_path = "upload";
+    caddy = {
+      prettyUrls.enable = true;
+      inlineSvg.enable = true;
+      staticSites.enable = true;
+    };
   };
   defaults = {
     imports = [ ../rustypaste.nix ];
@@ -99,5 +103,42 @@ pkgs.testers.runNixOSTest {
             assert "x-content-type-options: nosniff" in response
         assert "content-type: application/octet-stream" in headers(extended, svg + "?download=true")
         assert "image/svg+xml" not in headers(extended, base + "missing.svg")
+
+    with subtest("Static sites use a private socket and only serve visible ZIP entries"):
+        basic.fail("systemctl is-active zipserve.service")
+        basic.fail("systemctl show caddy -p SupplementaryGroups | grep -w rustypaste")
+        extended.wait_for_unit("zipserve.service")
+        extended.wait_until_succeeds("test -S /run/zipserve/http.sock")
+        extended.fail("runuser -u nobody -- curl --unix-socket /run/zipserve/http.sock http://localhost/")
+        fixture = """
+    import zipfile
+    with zipfile.ZipFile('/tmp/site.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('index.html', 'welcome')
+        archive.writestr('assets/style.css', 'body {}')
+        archive.writestr('assets/.hidden', 'hidden')
+    """
+        extended.succeed("${pkgs.python3}/bin/python3 -c " + shlex.quote(fixture))
+        archive = upload(extended, "/tmp/site.zip", "-H 'expire: 5m'")
+        site = base + "sites/" + archive.removeprefix(base) + "/"
+        assert status(extended, site) == "200"
+        assert extended.succeed(f"{curl} -f -H 'X-Zip-File: /missing.zip' {site}") == "welcome"
+        assert extended.succeed(f"{curl} -f {site}assets/style.css") == "body {}"
+        response = headers(extended, site)
+        assert "cache-control: no-store" in response, response
+        assert "content-security-policy: worker-src 'none'" in response
+        assert "x-content-type-options: nosniff" in response and "referrer-policy: no-referrer" in response
+        redirect = headers(extended, site.rstrip("/") + "?a=1")
+        assert "308" in redirect and "location: " + site.removeprefix(base.rstrip("/")).lower() + "?a=1" in redirect, redirect
+        assert status(extended, site + "assets/.hidden") == "404"
+        assert status(extended, site + "missing") == "404"
+        assert status(extended, site, "-X DELETE -H 'Authorization: Bearer delete'") == "404"
+        assert status(extended, archive, "-X DELETE -H 'Authorization: Bearer delete'") == "200"
+        assert status(extended, site) == "404"
+
+    with subtest("Expired archives on disk are no longer served"):
+        expired = upload(extended, "/tmp/site.zip", "-H 'expire: 1s'").removeprefix(base)
+        extended.wait_until_succeeds(f"test $({curl} -o /dev/null -w '%{{http_code}}' {base}{expired}) = 404", timeout=20)
+        extended.succeed(f"test -f /var/lib/rustypaste/upload/{expired}.[0-9]*")
+        assert status(extended, base + "sites/" + expired + "/") == "404"
   '';
 }
