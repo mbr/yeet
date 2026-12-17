@@ -3,6 +3,23 @@ let
   cfg = config.services.rustypaste;
   proxy = cfg.caddy;
   server = cfg.settings.server;
+  inlineSvg = lib.optionalString proxy.inlineSvg.enable ''
+    @svg {
+      method GET HEAD
+      path *.svg
+    }
+    # Rustypaste normally serves SVG as text/plain. Leave explicit downloads alone.
+    header @svg {
+      Content-Type image/svg+xml
+      Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
+      X-Content-Type-Options nosniff
+      match {
+        status 200 206
+        header Content-Type text/plain*
+        header Content-Type image/svg+xml*
+      }
+    }
+  '';
   prettyUrls = lib.optionalString proxy.prettyUrls.enable ''
     @pretty path_regexp pretty ^/([a-zA-Z0-9]{8}|[a-zA-Z0-9]{20})/([^/]+)\.([^/.]+)$
     rewrite @pretty /{re.pretty.2}.{re.pretty.1}.{re.pretty.3}
@@ -10,6 +27,7 @@ let
 in
 {
   options.services.rustypaste.caddy = {
+    inlineSvg.enable = lib.mkEnableOption "sandboxed inline rendering of SVG uploads";
     prettyUrls.enable = lib.mkEnableOption "pretty links for Rustypaste filename suffixes";
     virtualHost = lib.mkOption {
       type = lib.types.nullOr lib.types.nonEmptyStr;
@@ -22,7 +40,7 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = !proxy.prettyUrls.enable || proxy.virtualHost != null;
+        assertion = (proxy.prettyUrls.enable || proxy.inlineSvg.enable) -> proxy.virtualHost != null;
         message = "Set services.rustypaste.caddy.virtualHost to enable Caddy extensions.";
       }
     ];
@@ -42,6 +60,7 @@ in
           max_size ${server.max_content_length}
         }
         handle {
+          ${inlineSvg}
           ${prettyUrls}
           reverse_proxy ${server.address} {
             # Rustypaste can leave rejected multipart bodies unread.

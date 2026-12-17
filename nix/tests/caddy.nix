@@ -2,7 +2,10 @@
 pkgs.testers.runNixOSTest {
   name = "rustypaste-caddy";
   nodes.basic = { };
-  nodes.extended.services.rustypaste.caddy.prettyUrls.enable = true;
+  nodes.extended.services.rustypaste.caddy = {
+    prettyUrls.enable = true;
+    inlineSvg.enable = true;
+  };
   defaults = {
     imports = [ ../rustypaste.nix ];
     services.rustypaste = {
@@ -43,8 +46,14 @@ pkgs.testers.runNixOSTest {
         """Return the HTTP status without the response body."""
         return node.succeed(f"{curl} -o /dev/null -w '%{{http_code}}' {options} {shlex.quote(url)}")
 
+    def headers(node, url, options="-I"):
+        """Fetch response headers without including the body."""
+        return node.succeed(f"{curl} -D - -o /dev/null {options} {shlex.quote(url)}").lower()
+
     start_all()
     for node in [basic, extended]:
+        node.wait_for_unit("rustypaste.service")
+        node.wait_for_unit("caddy.service")
         node.wait_for_open_port(9000)
         node.wait_for_open_port(8080)
 
@@ -77,5 +86,18 @@ pkgs.testers.runNixOSTest {
             assert status(node, base + "file.12345678.txt") == "200"
         assert status(basic, base + "12345678/file.txt") == "404"
         assert status(extended, base + "12345678/file.txt") == "200"
+
+    with subtest("Inline SVG is opt-in and sandboxed on full and partial responses"):
+        for node in [basic, extended]:
+            node.succeed("echo '<svg></svg>' > /tmp/icon.svg")
+        assert "content-type: text/plain" in headers(basic, upload(basic, "/tmp/icon.svg"))
+        svg = upload(extended, "/tmp/icon.svg")
+        for options in ["-I", "-r 0-3"]:
+            response = headers(extended, svg, options)
+            assert "content-type: image/svg+xml" in response, response
+            assert "content-security-policy: default-src 'none'" in response and "sandbox" in response
+            assert "x-content-type-options: nosniff" in response
+        assert "content-type: application/octet-stream" in headers(extended, svg + "?download=true")
+        assert "image/svg+xml" not in headers(extended, base + "missing.svg")
   '';
 }
