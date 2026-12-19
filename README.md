@@ -63,7 +63,7 @@ programs.yeet = {
 };
 ```
 
-Setting `server` makes Home Manager write `yeet/config.toml`. Otherwise, manage that file yourself. By default, the module leaves the token file alone. If `tokenFile` is set, Home Manager creates an out-of-store symlink at the usual config location. Use an absolute string path to a separate file, never a Nix path literal or the token itself.
+Enabling `programs.yeet` requires `server` and writes `yeet/config.toml`. By default, the module leaves the token file alone. If `tokenFile` is set, Home Manager creates an out-of-store symlink at the usual config location. Use an absolute string path to a separate file, never a Nix path literal or the token itself.
 
 ## Agent skill
 
