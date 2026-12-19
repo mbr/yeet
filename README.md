@@ -1,6 +1,6 @@
 # `yeet`
 
-An alternative command-line client for [Rustypaste](https://github.com/orhun/rustypaste). Upload files, show links as QR codes, and delete uploads by URL. The server determines the default expiry and who can access a link.
+An alternative command-line client for [Rustypaste](https://github.com/orhun/rustypaste), written in Rust. Upload files, show links as QR codes, and delete uploads by URL. The server determines the default expiry and who can access a link.
 
 ## Install
 
@@ -123,4 +123,6 @@ Both `prettyUrls` and `staticSites` default `settings.paste.random_url` to 20-ch
 
 ## Development
 
-Run `nix fmt` to format Nix, Python, Rust, and Markdown with `treefmt`. Run `nix flake check` to check formatting, build the client, and run the offline tests. `nix run . -- --help` needs no token.
+Run `nix develop` for the Rust toolchain. `cargo test` runs the client tests offline, and `cargo run -- --help` needs no token. The client handles HTTPS, ZIPs, and QR codes without external commands.
+
+Run `nix fmt` to format Nix, Rust, and Markdown with `treefmt`. `nix flake check` checks formatting and builds and tests the client. On Linux it also runs the NixOS VM tests.

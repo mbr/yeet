@@ -1,0 +1,23 @@
+[package]
+name = "yeet"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "An alternative command-line client for Rustypaste"
+repository = "https://github.com/mbr/yeet"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+percent-encoding = "2"
+qrcode = { version = "0.14", default-features = false, features = ["image"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "multipart", "rustls-tls"] }
+sec = "1"
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"
+thiserror = "2"
+toml = "1"
+walkdir = "2"
+zip = { version = "8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }

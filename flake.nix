@@ -28,7 +28,6 @@
           projectRootFile = "flake.nix";
           programs = {
             nixfmt.enable = true;
-            ruff-format.enable = true;
             rustfmt = {
               enable = true;
               edition = "2024";
@@ -68,25 +67,29 @@
         in
         {
           formatting = treefmt.${system}.check self;
-          client =
-            pkgs.runCommand "yeet-tests"
-              {
-                nativeBuildInputs = [
-                  pkgs.python3
-                  self.packages.${system}.default
-                ];
-              }
-              ''
-                cp ${./yeet.py} yeet.py
-                cp ${./test_yeet.py} test_yeet.py
-                python3 -m unittest
-                yeet --help > "$out"
-              '';
+          client = self.packages.${system}.yeet;
         }
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
           rustypaste = import ./nix/tests/rustypaste.nix { inherit pkgs; };
           caddy = import ./nix/tests/caddy.nix { inherit pkgs; };
           zipserve = import ./zipserve/test.nix { inherit pkgs; };
+        }
+      );
+
+      devShells = forEachSystem (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+        in
+        {
+          default = pkgs.mkShell {
+            packages = with pkgs; [
+              cargo
+              clippy
+              rustc
+              rustfmt
+            ];
+          };
         }
       );
 

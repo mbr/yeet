@@ -26,8 +26,15 @@ pkgs.testers.runNixOSTest {
       umask 077
       echo upload > /run/upload-token
       echo delete > /run/delete-token
+      mkdir -p /run/config/yeet
+      echo client > /run/config/yeet/token
+      echo client >> /run/upload-token
+      echo client >> /run/delete-token
     '';
-    environment.systemPackages = [ pkgs.curl ];
+    environment.systemPackages = [
+      pkgs.curl
+      (pkgs.callPackage ../../package.nix { })
+    ];
   };
 
   testScript = ''
@@ -36,6 +43,7 @@ pkgs.testers.runNixOSTest {
 
     base = "http://127.0.0.1:8080/"
     curl = "curl -sS --max-time 10"
+    yeet = "XDG_CONFIG_HOME=/run/config yeet"
 
     def upload(node, file, options=""):
         """Return the public URL of a new upload via Caddy."""
@@ -60,10 +68,12 @@ pkgs.testers.runNixOSTest {
         node.wait_for_unit("caddy.service")
         node.wait_for_open_port(9000)
         node.wait_for_open_port(8080)
+        node.succeed(f"echo 'server = \"{base}\"' > /run/config/yeet/config.toml")
 
     with subtest("Proxy honors authentication and preserves the public host"):
         assert status(basic, base, "-F file=@/etc/hostname") == "401"
-        url = upload(basic, "/etc/hostname")
+        url = basic.succeed(f"{yeet} /etc/hostname").strip()
+        assert url.startswith(base), url
         basic.succeed(f"{curl} -f {url} | cmp - /etc/hostname")
         assert status(basic, url, "-X DELETE") == "401"
         assert status(basic, url, "-X DELETE -H 'Authorization: Bearer delete'") == "200"
@@ -75,13 +85,14 @@ pkgs.testers.runNixOSTest {
         assert code == "413", code
 
     with subtest("Pretty links preserve filenames and support deletion"):
+        extended.succeed("echo pretty_urls = true >> /run/config/yeet/config.toml")
         extended.succeed("echo report > /tmp/report.txt")
-        raw = upload(extended, "/tmp/report.txt")
-        match = re.fullmatch(r"report\.([a-zA-Z0-9]{20})\.txt", raw.removeprefix(base))
-        assert match, raw
-        pretty = base + match[1] + "/report.txt"
+        pretty = extended.succeed(f"{yeet} /tmp/report.txt").strip()
+        match = re.fullmatch(r"([a-zA-Z0-9]{20})/report\.txt", pretty.removeprefix(base))
+        assert match, pretty
+        raw = base + "report." + match[1] + ".txt"
         assert extended.succeed(f"{curl} -f {pretty}") == "report\n"
-        assert status(extended, pretty, "-X DELETE -H 'Authorization: Bearer delete'") == "200"
+        assert extended.succeed(f"{yeet} --delete {pretty}") == ""
         assert status(extended, raw) == "404"
 
     with subtest("Only the opted-in proxy rewrites legacy links"):
@@ -118,8 +129,9 @@ pkgs.testers.runNixOSTest {
         archive.writestr('assets/.hidden', 'hidden')
     """
         extended.succeed("${pkgs.python3}/bin/python3 -c " + shlex.quote(fixture))
-        archive = upload(extended, "/tmp/site.zip", "-H 'expire: 5m'")
-        site = base + "sites/" + archive.removeprefix(base) + "/"
+        site = extended.succeed(f"{yeet} --site --expire 5m /tmp/site.zip").strip()
+        assert site.startswith(base + "sites/") and site.endswith(".zip/"), site
+        archive = base + site.removeprefix(base + "sites/").rstrip("/")
         assert status(extended, site) == "200"
         assert extended.succeed(f"{curl} -f -H 'X-Zip-File: /missing.zip' {site}") == "welcome"
         assert extended.succeed(f"{curl} -f {site}assets/style.css") == "body {}"
@@ -132,11 +144,14 @@ pkgs.testers.runNixOSTest {
         assert status(extended, site + "assets/.hidden") == "404"
         assert status(extended, site + "missing") == "404"
         assert status(extended, site, "-X DELETE -H 'Authorization: Bearer delete'") == "404"
-        assert status(extended, archive, "-X DELETE -H 'Authorization: Bearer delete'") == "200"
+        extended.succeed(f"{yeet} -d {site}")
+        assert status(extended, archive) == "404"
         assert status(extended, site) == "404"
 
     with subtest("Expired archives on disk are no longer served"):
-        expired = upload(extended, "/tmp/site.zip", "-H 'expire: 1s'").removeprefix(base)
+        extended.succeed("mkdir /tmp/dist && echo welcome > /tmp/dist/index.html")
+        published = extended.succeed(f"{yeet} -s --expire 5s /tmp/dist").strip()
+        expired = published.removeprefix(base + "sites/").rstrip("/")
         extended.wait_until_succeeds(f"test $({curl} -o /dev/null -w '%{{http_code}}' {base}{expired}) = 404", timeout=20)
         extended.succeed(f"test -f /var/lib/rustypaste/upload/{expired}.[0-9]*")
         assert status(extended, base + "sites/" + expired + "/") == "404"
